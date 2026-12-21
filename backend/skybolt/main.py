@@ -15,6 +15,7 @@ from .events import router as events_router
 from .google import Google, urllib_http
 from .google_routes import finish_sign_in, router as google_router
 from .gsync import Syncer
+from .guard import SameSiteOnly
 from .members import router as members_router
 from .shopping import router as shopping_router
 
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None, google_http=urllib_http) -> Fas
         app.state.db.close()
 
     app = FastAPI(title="Skybolt", lifespan=lifespan)
+    app.add_middleware(SameSiteOnly, settings=settings)
 
     @app.get("/api/health")
     def health():

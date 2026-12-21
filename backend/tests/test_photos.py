@@ -17,7 +17,7 @@ def save(path, size=(400, 300), fmt="JPEG", exif=None, color=(200, 80, 40)):
 def env(tmp_path):
     photos = tmp_path / "photos"
     s = Settings(db_path=tmp_path / "data" / "t.db", host="127.0.0.1", port=0, ui_dir=tmp_path / "none", photos_dir=photos, photo_max=200)
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
         yield c, photos, tmp_path / "data" / "photo_cache"
 
 

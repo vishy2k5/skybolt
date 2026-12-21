@@ -75,6 +75,7 @@ Settings come from environment variables or a `.env` file in the project root. C
 | --- | --- | --- |
 | `SKYBOLT_HOST` | `127.0.0.1` | Address to listen on. See [Security and privacy](#security-and-privacy) before changing. |
 | `SKYBOLT_PORT` | `8000` | Port to listen on. |
+| `SKYBOLT_ALLOWED_HOSTS` | none | Extra host names Skybolt may be opened by, comma-separated. `localhost` and IP addresses always work. |
 | `SKYBOLT_DB_PATH` | `data/skybolt.db` | SQLite database location. |
 | `SKYBOLT_LAT`, `SKYBOLT_LON` | New York | Coordinates for the weather. |
 | `SKYBOLT_LOCATION_NAME` | `Home` | Label shown with the weather. |
@@ -139,6 +140,7 @@ Chores, shopping items and members are stored in SQLite and migrated automatical
 ## Security and privacy
 - **No third-party services.** All data stays on your devices. There are no analytics, ads or tracking. The only outbound requests are to Google (Calendar API) and Open-Meteo (weather, which receives your configured coordinates). See [PRIVACY.md](PRIVACY.md).
 - **The API has no authentication yet.** Anyone who can reach the port can read and edit the calendar and change the Google connection. The default `SKYBOLT_HOST=127.0.0.1` keeps it reachable only from the device itself. Do not expose it to your network or the internet until login is added. For remote administration, use SSH over Tailscale rather than opening a port.
+- **Other websites are kept out.** Requests for an unknown host name, and writes coming from another website's page, are refused, so a page opened in a browser that can reach Skybolt can't use its API. This is not a login.
 - **Google sign-in.** Stored encrypted in `data/` using a key kept on the same device (`data/secret.key` with `0600` permissions, or `SKYBOLT_SECRET_KEY`). This protects the token from casual copying, but anyone with full access to the Pi's files can still decrypt it. Disconnecting in Settings, or removing the app at https://myaccount.google.com/permissions, revokes access.
 - **Secrets.** `.env`, `credentials.json`, `token.json`, `data/` and `*.db` are git-ignored. GitHub secret scanning and push protection are enabled on the repository.
 

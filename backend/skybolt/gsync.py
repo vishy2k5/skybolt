@@ -126,7 +126,10 @@ class Syncer:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            self.sync()
+            try:
+                self.sync()
+            except Exception:  # whatever went wrong, this thread must live on to try again
+                log.exception("Google sync crashed")
             self.wake.wait(self.s.google_sync_seconds)
             self.wake.clear()
 
@@ -135,21 +138,35 @@ class Syncer:
         if not self.g.connected():
             return
         with self.lock:
-            db = dbmod.connect(self.s.db_path)
+            db = None
             problems: list[str] = []
             try:
+                db = dbmod.connect(self.s.db_path)
                 self._calendars(db)
-                for (cal_id,) in db.execute("SELECT id FROM google_calendars WHERE enabled=1").fetchall():
-                    problems += self._push(db, cal_id)
-                    token = db.execute("SELECT sync_token FROM google_calendars WHERE id=?", (cal_id,)).fetchone()[0]
-                    self._pull(db, cal_id, token)
-                self.status.update(last_sync=datetime.now().isoformat(timespec="seconds"),
-                                   error="; ".join(problems) or None)
-            except (GoogleError, OSError, ValueError) as e:
-                log.warning("Google sync failed: %s", e)
+                cals = db.execute("SELECT id, summary FROM google_calendars WHERE enabled=1").fetchall()
+                failed = 0
+                for cal_id, name in cals:
+                    try:
+                        problems += self._push(db, cal_id)
+                        token = db.execute("SELECT sync_token FROM google_calendars WHERE id=?", (cal_id,)).fetchone()[0]
+                        self._pull(db, cal_id, token)
+                    except Exception as e:  # one bad calendar must not hold up the others...
+                        if isinstance(e, OSError) or (isinstance(e, GoogleError) and e.status in (401, 429)):
+                            raise  # ...but offline, signed out or rate-limited is the same for all of them
+                        db.rollback()
+                        failed += 1
+                        log.warning("Google sync of calendar %s failed: %s", cal_id, e,
+                                    exc_info=not isinstance(e, GoogleError))
+                        problems.append(f"{name}: {e}")
+                if not cals or failed < len(cals):
+                    self.status["last_sync"] = datetime.now().isoformat(timespec="seconds")
+                self.status["error"] = "; ".join(problems) or None
+            except Exception as e:
+                log.warning("Google sync failed: %s", e, exc_info=not isinstance(e, (GoogleError, OSError)))
                 self.status["error"] = str(e)
             finally:
-                db.close()
+                if db is not None:
+                    db.close()
 
     def _pages(self, path: str, params: dict):
         page = None
@@ -200,12 +217,15 @@ class Syncer:
                     body = to_google(row, members.get(row["member_id"]), self.s.timezone)
                     res = (self.g.api("PATCH", f"{path}/{_q(row['google_id'])}", body=body) if row["google_id"]
                            else self.g.api("POST", path, body=body))
-                    db.execute("UPDATE events SET google_id=?, etag=?, pending=NULL WHERE id=?",
-                               (res["id"], res.get("etag"), row["id"]))
+                    self._pushed(db, row, res)
             except GoogleError as e:
                 if e.status in (401, 429) or e.status >= 500:
                     raise  # try again next round
                 log.warning("Google refused a change to event %s: %s", row["id"], e)
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM events WHERE id=? AND rev=?", (row["id"], row["rev"])).fetchone():
+                    db.commit()
+                    continue  # edited again or deleted meanwhile: the newer change gets its own try
                 problems.append(f"Google refused a change to “{row['title']}”: {e}")
                 if row["google_id"]:  # re-pull everything so Google's version comes back
                     db.execute("UPDATE events SET pending=NULL WHERE id=?", (row["id"],))
@@ -215,6 +235,17 @@ class Syncer:
             db.commit()
         return problems
 
+    def _pushed(self, db, row, res: dict) -> None:
+        """Record what Google saved for `row`, which may have been edited, moved or deleted here in the meantime."""
+        db.execute("BEGIN IMMEDIATE")
+        now = db.execute("SELECT calendar_id, google_id FROM events WHERE id=?", (row["id"],)).fetchone()
+        if now and (now["calendar_id"], now["google_id"]) == (row["calendar_id"], row["google_id"]):
+            db.execute("UPDATE events SET google_id=?, etag=?, pending=CASE WHEN rev=? THEN NULL ELSE pending END WHERE id=?",
+                       (res["id"], res.get("etag"), row["rev"], row["id"]))
+        elif not row["google_id"]:  # deleted or moved before we knew its Google id: remove the copy just made
+            db.execute("INSERT INTO events (title,start,end,calendar_id,google_id,pending) VALUES (?,?,?,?,?,'delete')",
+                       (row["title"], row["start"], row["end"], row["calendar_id"], res["id"]))
+
     def _pull(self, db, cal_id: str, token: str | None) -> None:
         params = {"showDeleted": "true", "maxResults": 2500}
         if token:
@@ -223,6 +254,7 @@ class Syncer:
         seen, res = set(), {}
         try:
             for res in self._pages(f"/calendars/{_q(cal_id)}/events", params):
+                db.execute("BEGIN IMMEDIATE")  # no local edit can slip in between checking `pending` and writing
                 for it in res.get("items", []):
                     seen.add(it["id"])
                     self._apply(db, cal_id, it, members)
@@ -231,6 +263,7 @@ class Syncer:
             if e.status == 410 and token:  # sync token expired: start over
                 return self._pull(db, cal_id, None)
             raise
+        db.execute("BEGIN IMMEDIATE")
         if not token:  # full sync: drop what Google no longer has
             for r in db.execute("SELECT id, google_id FROM events WHERE calendar_id=? AND google_id IS NOT NULL"
                                 " AND pending IS NULL", (cal_id,)).fetchall():

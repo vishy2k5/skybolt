@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from . import recur
+from .db import write
 from .gsync import WRITABLE
 from .models import EventIn, EventOut
 
@@ -132,24 +133,25 @@ def _get(db: sqlite3.Connection, event_id: int) -> EventOut:
 
 
 def _changed(request: Request, cal) -> None:
-    request.app.state.db.commit()
+    """Call after the commit: wakes the sync to push the edit."""
     if cal is not None:
         request.app.state.syncer.wake.set()
 
 
 @router.post("", response_model=EventOut, status_code=201)
 def create_event(request: Request, ev: EventIn):
-    db = _db(request)
-    if ev.repeat == "custom":
-        raise HTTPException(400, "custom repeats can only be set in Google Calendar")
-    cal = _writable(db, ev.calendar_id)
-    cur = db.execute(
-        "INSERT INTO events (title,start,end,all_day,description,location,calendar_id,member_id,repeat,pending)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (ev.title, ev.start.isoformat(), ev.end.isoformat(), int(ev.all_day), ev.description, ev.location,
-         ev.calendar_id, ev.member_id, ev.repeat, "upsert" if cal is not None else None))
+    with write(_db(request)) as db:
+        if ev.repeat == "custom":
+            raise HTTPException(400, "custom repeats can only be set in Google Calendar")
+        cal = _writable(db, ev.calendar_id)
+        cur = db.execute(
+            "INSERT INTO events (title,start,end,all_day,description,location,calendar_id,member_id,repeat,pending)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (ev.title, ev.start.isoformat(), ev.end.isoformat(), int(ev.all_day), ev.description, ev.location,
+             ev.calendar_id, ev.member_id, ev.repeat, "upsert" if cal is not None else None))
+        out = _get(db, cur.lastrowid)
     _changed(request, cal)
-    return _get(db, cur.lastrowid)
+    return out
 
 
 @router.get("/{event_id}", response_model=EventOut)
@@ -160,41 +162,43 @@ def get_event(request: Request, event_id: int):
 
 @router.put("/{event_id}", response_model=EventOut)
 def update_event(request: Request, event_id: int, ev: EventIn):
-    db = _db(request)
-    old = _raw(db, event_id)
-    _writable(db, old["calendar_id"])
-    cal = _writable(db, ev.calendar_id)
-    if ev.repeat == "custom" and not old["rrule"]:
-        raise HTTPException(400, "custom repeats can only be set in Google Calendar")
-    if old["series_gid"] and (ev.repeat != "none" or ev.calendar_id != old["calendar_id"]):
-        raise HTTPException(400, "a single occurrence can't repeat or move to another calendar")
-    rrule = old["rrule"] if ev.repeat == "custom" else ""
-    google_id, etag = old["google_id"], old["etag"]
-    if google_id and ev.calendar_id != old["calendar_id"]:  # moving: delete there, create here
-        db.execute("UPDATE events SET google_id=NULL WHERE id=?", (event_id,))
-        db.execute("INSERT INTO events (title,start,end,calendar_id,google_id,pending) VALUES (?,?,?,?,?,'delete')",
-                   (old["title"], old["start"], old["end"], old["calendar_id"], google_id))
-        db.execute("DELETE FROM events WHERE calendar_id=? AND series_gid=?", (old["calendar_id"], google_id))
-        google_id = etag = None
-    db.execute(
-        "UPDATE events SET title=?,start=?,end=?,all_day=?,description=?,location=?,calendar_id=?,member_id=?,"
-        "repeat=?,rrule=?,google_id=?,etag=?,pending=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
-        (ev.title, ev.start.isoformat(), ev.end.isoformat(), int(ev.all_day), ev.description, ev.location,
-         ev.calendar_id, ev.member_id, ev.repeat, rrule, google_id, etag,
-         "upsert" if cal is not None else None, event_id))
-    _changed(request, cal or _gcal(db, old["calendar_id"]))
-    return _get(db, event_id)
+    with write(_db(request)) as db:
+        old = _raw(db, event_id)
+        _writable(db, old["calendar_id"])
+        cal = _writable(db, ev.calendar_id)
+        if ev.repeat == "custom" and not old["rrule"]:
+            raise HTTPException(400, "custom repeats can only be set in Google Calendar")
+        if old["series_gid"] and (ev.repeat != "none" or ev.calendar_id != old["calendar_id"]):
+            raise HTTPException(400, "a single occurrence can't repeat or move to another calendar")
+        rrule = old["rrule"] if ev.repeat == "custom" else ""
+        google_id, etag = old["google_id"], old["etag"]
+        if google_id and ev.calendar_id != old["calendar_id"]:  # moving: delete there, create here
+            db.execute("UPDATE events SET google_id=NULL WHERE id=?", (event_id,))
+            db.execute("INSERT INTO events (title,start,end,calendar_id,google_id,pending) VALUES (?,?,?,?,?,'delete')",
+                       (old["title"], old["start"], old["end"], old["calendar_id"], google_id))
+            db.execute("DELETE FROM events WHERE calendar_id=? AND series_gid=?", (old["calendar_id"], google_id))
+            google_id = etag = None
+        db.execute(
+            "UPDATE events SET title=?,start=?,end=?,all_day=?,description=?,location=?,calendar_id=?,member_id=?,"
+            "repeat=?,rrule=?,google_id=?,etag=?,pending=?,rev=rev+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+            (ev.title, ev.start.isoformat(), ev.end.isoformat(), int(ev.all_day), ev.description, ev.location,
+             ev.calendar_id, ev.member_id, ev.repeat, rrule, google_id, etag,
+             "upsert" if cal is not None else None, event_id))
+        cal = cal or _gcal(db, old["calendar_id"])
+        out = _get(db, event_id)
+    _changed(request, cal)
+    return out
 
 
 @router.delete("/{event_id}", status_code=204)
 def delete_event(request: Request, event_id: int):
-    db = _db(request)
-    old = _raw(db, event_id)
-    cal = _writable(db, old["calendar_id"])
-    if old["google_id"]:  # remove from Google on the next sync
-        db.execute("UPDATE events SET pending='delete' WHERE id=?", (event_id,))
-        if not old["series_gid"]:
-            db.execute("DELETE FROM events WHERE calendar_id=? AND series_gid=?", (old["calendar_id"], old["google_id"]))
-    else:
-        db.execute("DELETE FROM events WHERE id=?", (event_id,))
+    with write(_db(request)) as db:
+        old = _raw(db, event_id)
+        cal = _writable(db, old["calendar_id"])
+        if old["google_id"]:  # remove from Google on the next sync
+            db.execute("UPDATE events SET pending='delete', rev=rev+1 WHERE id=?", (event_id,))
+            if not old["series_gid"]:
+                db.execute("DELETE FROM events WHERE calendar_id=? AND series_gid=?", (old["calendar_id"], old["google_id"]))
+        else:
+            db.execute("DELETE FROM events WHERE id=?", (event_id,))
     _changed(request, cal)

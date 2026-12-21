@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from .db import write
 from .google import GoogleError
 from .gsync import WRITABLE, forget_calendar_events
 
@@ -87,21 +88,20 @@ def disconnect(request: Request):
     with st.syncer.lock:
         st.google.revoke()
         st.google.clear_token()
-        st.db.execute("DELETE FROM events WHERE calendar_id IN (SELECT id FROM google_calendars)")
-        st.db.execute("DELETE FROM google_calendars")
-        st.db.commit()
+        with write(st.db) as db:
+            db.execute("DELETE FROM events WHERE calendar_id IN (SELECT id FROM google_calendars)")
+            db.execute("DELETE FROM google_calendars")
     st.syncer.status.update(last_sync=None, error=None)
 
 
 @router.put("/calendars/{cal_id:path}")
 def set_calendar(request: Request, cal_id: str, body: CalendarToggle):
     st = request.app.state
-    with st.syncer.lock:
-        if st.db.execute("UPDATE google_calendars SET enabled=? WHERE id=?", (int(body.enabled), cal_id)).rowcount == 0:
+    with st.syncer.lock, write(st.db) as db:
+        if db.execute("UPDATE google_calendars SET enabled=? WHERE id=?", (int(body.enabled), cal_id)).rowcount == 0:
             raise HTTPException(404, "calendar not found")
         if not body.enabled:
-            forget_calendar_events(st.db, cal_id)
-        st.db.commit()
+            forget_calendar_events(db, cal_id)
     if body.enabled:
         st.syncer.sync()
     return status(request)

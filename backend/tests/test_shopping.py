@@ -8,7 +8,7 @@ from skybolt.main import create_app
 @pytest.fixture
 def client(tmp_path):
     s = Settings(db_path=tmp_path / "t.db", host="127.0.0.1", port=0, ui_dir=tmp_path / "none")
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
         yield c
 
 

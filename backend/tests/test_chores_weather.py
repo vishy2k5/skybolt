@@ -22,7 +22,7 @@ RAW = {
 def client(tmp_path):
     s = Settings(db_path=tmp_path / "t.db", host="127.0.0.1", port=0, ui_dir=tmp_path / "none")
     app = create_app(s)
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://127.0.0.1") as c:
         c.calls = 0
 
         def fake(_, units):

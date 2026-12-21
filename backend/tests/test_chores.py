@@ -15,7 +15,7 @@ D = lambda n: (TODAY + timedelta(days=n)).isoformat()  # noqa: E731
 @pytest.fixture
 def client(tmp_path):
     s = Settings(db_path=tmp_path / "t.db", host="127.0.0.1", port=0, ui_dir=tmp_path / "none")
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
         yield c
 
 
@@ -137,7 +137,7 @@ def test_migrates_old_database(tmp_path):
     ])
     old.commit(); old.close()
     s = Settings(db_path=path, host="127.0.0.1", port=0, ui_dir=tmp_path / "none")
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
         got = rng(c, -1, 1)
         dishes = [x for x in got if x["title"] == "Dishes"]
         assert [(x["day"], x["done"]) for x in dishes] == [(D(-1), True), (D(0), False)]  # no duplicates
