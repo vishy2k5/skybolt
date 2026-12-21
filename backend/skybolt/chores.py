@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from .db import write
 from .models import ChoreDone, ChoreIn, ChoreOut
 
 router = APIRouter(prefix="/api/chores", tags=["chores"])
@@ -93,50 +94,46 @@ def open_chores(request: Request):
 
 @router.post("", response_model=ChoreOut, status_code=201)
 def create_chore(request: Request, c: ChoreIn):
-    db = _db(request)
-    _check_member(db, c.member_id)
-    cur = db.execute("INSERT INTO chores (title,member_id,due,start_time,end_time,repeat) VALUES (?,?,?,?,?,?)", _values(c))
-    db.commit()
-    return _occurrence(_get_row(db, cur.lastrowid), c.due, None)
+    with write(_db(request)) as db:
+        _check_member(db, c.member_id)
+        cur = db.execute("INSERT INTO chores (title,member_id,due,start_time,end_time,repeat) VALUES (?,?,?,?,?,?)", _values(c))
+        return _occurrence(_get_row(db, cur.lastrowid), c.due, None)
 
 
 @router.put("/{chore_id}", response_model=ChoreOut)
 def update_chore(request: Request, chore_id: int, c: ChoreIn):
-    db = _db(request)
-    _get_row(db, chore_id)
-    _check_member(db, c.member_id)
-    db.execute("UPDATE chores SET title=?,member_id=?,due=?,start_time=?,end_time=?,repeat=? WHERE id=?",
-               (*_values(c), chore_id))
-    if c.repeat == "none":  # moved to another day: the old tick no longer applies
-        db.execute("DELETE FROM chore_done WHERE chore_id=? AND day!=?", (chore_id, c.due.isoformat() if c.due else ""))
-    db.commit()
-    return _occurrence(_get_row(db, chore_id), c.due, None)
+    with write(_db(request)) as db:
+        _get_row(db, chore_id)
+        _check_member(db, c.member_id)
+        db.execute("UPDATE chores SET title=?,member_id=?,due=?,start_time=?,end_time=?,repeat=? WHERE id=?",
+                   (*_values(c), chore_id))
+        if c.repeat == "none":  # moved to another day: the old tick no longer applies
+            db.execute("DELETE FROM chore_done WHERE chore_id=? AND day!=?", (chore_id, c.due.isoformat() if c.due else ""))
+        return _occurrence(_get_row(db, chore_id), c.due, None)
 
 
 @router.patch("/{chore_id}", response_model=ChoreOut)
 def set_done(request: Request, chore_id: int, body: ChoreDone):
-    db = _db(request)
-    r = _get_row(db, chore_id)
-    if r["repeat"] == "none":
-        day = date.fromisoformat(r["due"]) if r["due"] else None
-    else:
-        day = body.day
-        if day is None or not _days(r, day, day + timedelta(days=1)):
-            raise HTTPException(422, "day must be a day this chore occurs on")
-    key = day.isoformat() if day else ""
-    if body.done:
-        db.execute("INSERT OR IGNORE INTO chore_done (chore_id, day, done_at) VALUES (?,?,?)",
-                   (chore_id, key, datetime.now().isoformat(timespec="seconds")))
-    else:
-        db.execute("DELETE FROM chore_done WHERE chore_id=? AND day=?", (chore_id, key))
-    db.commit()
-    got = db.execute("SELECT done_at FROM chore_done WHERE chore_id=? AND day=?", (chore_id, key)).fetchone()
-    return _occurrence(r, day, got["done_at"] if got else None)
+    with write(_db(request)) as db:
+        r = _get_row(db, chore_id)
+        if r["repeat"] == "none":
+            day = date.fromisoformat(r["due"]) if r["due"] else None
+        else:
+            day = body.day
+            if day is None or not _days(r, day, day + timedelta(days=1)):
+                raise HTTPException(422, "day must be a day this chore occurs on")
+        key = day.isoformat() if day else ""
+        if body.done:
+            db.execute("INSERT OR IGNORE INTO chore_done (chore_id, day, done_at) VALUES (?,?,?)",
+                       (chore_id, key, datetime.now().isoformat(timespec="seconds")))
+        else:
+            db.execute("DELETE FROM chore_done WHERE chore_id=? AND day=?", (chore_id, key))
+        got = db.execute("SELECT done_at FROM chore_done WHERE chore_id=? AND day=?", (chore_id, key)).fetchone()
+        return _occurrence(r, day, got["done_at"] if got else None)
 
 
 @router.delete("/{chore_id}", status_code=204)
 def delete_chore(request: Request, chore_id: int):
-    db = _db(request)
-    _get_row(db, chore_id)
-    db.execute("DELETE FROM chores WHERE id=?", (chore_id,))
-    db.commit()
+    with write(_db(request)) as db:
+        _get_row(db, chore_id)
+        db.execute("DELETE FROM chores WHERE id=?", (chore_id,))

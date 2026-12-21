@@ -1,4 +1,6 @@
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -68,6 +70,7 @@ CREATE TABLE IF NOT EXISTS events (
     original_start TEXT,                -- ...replacing the occurrence that started here
     cancelled   INTEGER NOT NULL DEFAULT 0,
     pending     TEXT,                   -- 'upsert' | 'delete': local change not yet pushed to Google
+    rev         INTEGER NOT NULL DEFAULT 0,  -- goes up with every local edit, so a push can tell it was overtaken
     updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
@@ -96,6 +99,7 @@ NEW_COLUMNS = (
     ("original_start", "TEXT"),
     ("cancelled", "INTEGER NOT NULL DEFAULT 0"),
     ("pending", "TEXT"),
+    ("rev", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -141,3 +145,20 @@ def connect(path: Path) -> sqlite3.Connection:
     _migrate_chores(conn)
     conn.executescript(INDEXES)
     return conn
+
+
+_write_lock = threading.Lock()  # request threads share one connection, and a connection has one transaction at a time
+
+
+@contextmanager
+def write(conn: sqlite3.Connection):
+    """One write transaction on the shared connection: commits at the end, rolls back on any error. Without the
+    rollback a failed insert would keep the database locked for the Google sync. Reads made inside can't go stale."""
+    with _write_lock:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise

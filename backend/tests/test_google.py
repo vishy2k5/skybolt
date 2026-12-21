@@ -1,5 +1,7 @@
+import dataclasses
 import json
 import sqlite3
+import threading
 import time
 import urllib.parse
 
@@ -8,6 +10,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from skybolt.config import Settings
+from skybolt.gsync import Syncer
 from skybolt.main import create_app
 
 PRIMARY, FAMILY, HOLIDAYS = "me@example.com", "family#abc@group.calendar.google.com", "holidays@group.v.calendar.google.com"
@@ -25,6 +28,8 @@ class FakeGoogle:
         self.events = {c["id"]: {} for c in self.calendars}
         self.seq, self.changed, self.n = 0, {}, 0
         self.page_size, self.fail_writes, self.calls = 2, None, []
+        self.during_write = None  # runs once while a write is "on the wire"
+        self.broken = {}  # calendar id -> status its events answer with
 
     def put(self, cal, item):
         self.seq += 1
@@ -53,8 +58,13 @@ class FakeGoogle:
         parts = path.split("/")  # ['', 'calendars', cal, 'events', id?]
         cal = urllib.parse.unquote(parts[2])
         eid = urllib.parse.unquote(parts[4]) if len(parts) > 4 else None
+        if cal in self.broken:
+            return self.broken[cal], b'{"error": {"message": "Broken"}}'
         if method == "GET":
             return self._list(cal, q)
+        if self.during_write:
+            hook, self.during_write = self.during_write, None
+            hook()
         if self.fail_writes or cal == HOLIDAYS:
             return self.fail_writes or 403, b'{"error": {"message": "Forbidden"}}'
         body = json.loads(data) if data else None
@@ -330,3 +340,105 @@ def test_migrates_old_unique_google_id(tmp_path):
     conn.execute("INSERT INTO events (title,start,end,calendar_id,google_id) VALUES ('b','x','x','c2','g')")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO events (title,start,end,calendar_id,google_id) VALUES ('c','x','x','c1','g')")
+
+
+SOCCER = {"title": "Soccer", "start": "2026-11-10T17:00:00", "end": "2026-11-10T18:00:00", "calendar_id": PRIMARY}
+
+
+def live(fake, cal=PRIMARY):
+    return [e["summary"] for e in fake.events[cal].values() if e["status"] != "cancelled"]
+
+
+@pytest.mark.parametrize("synced_before", [False, True])
+def test_edit_while_pushing_is_not_lost(gc, fake, synced_before):
+    eid = gc.post("/api/events", json=SOCCER).json()["id"]
+    if synced_before:
+        gc.sync()
+        gc.put(f"/api/events/{eid}", json={**SOCCER, "title": "Soccer 2"})
+    fake.during_write = lambda: gc.put(f"/api/events/{eid}", json={**SOCCER, "title": "Newest"})
+    gc.sync()
+    assert [e["title"] for e in week(gc)] == ["Newest"]
+    gc.sync()
+    assert [e["title"] for e in week(gc)] == ["Newest"] and live(fake) == ["Newest"]
+
+
+@pytest.mark.parametrize("synced_before", [False, True])
+def test_delete_while_pushing_is_not_undone(gc, fake, synced_before):
+    eid = gc.post("/api/events", json=SOCCER).json()["id"]
+    if synced_before:
+        gc.sync()
+        gc.put(f"/api/events/{eid}", json={**SOCCER, "title": "Soccer 2"})
+    fake.during_write = lambda: gc.delete(f"/api/events/{eid}")
+    gc.sync()
+    assert week(gc) == []
+    gc.sync()
+    assert week(gc) == [] and live(fake) == []
+
+
+def test_move_while_pushing_leaves_no_copy(gc, fake):
+    eid = gc.post("/api/events", json=SOCCER).json()["id"]
+    fake.during_write = lambda: gc.put(f"/api/events/{eid}", json={**SOCCER, "calendar_id": "local"})
+    gc.sync()
+    gc.sync()
+    assert [(e["title"], e["calendar_id"]) for e in week(gc)] == [("Soccer", "local")] and live(fake) == []
+
+
+def test_edit_while_google_refuses_the_old_version(gc, fake):
+    eid = gc.post("/api/events", json=SOCCER).json()["id"]
+
+    def edit():  # and then Google turns down what we had sent
+        gc.put(f"/api/events/{eid}", json={**SOCCER, "title": "Fixed"})
+        fake.fail_writes = 400
+    fake.during_write = edit
+    gc.sync()
+    fake.fail_writes = None
+    gc.sync()
+    assert gc.get(f"/api/events/{eid}").json()["calendar_id"] == PRIMARY and live(fake) == ["Fixed"]
+
+
+def test_failed_write_does_not_block_sync(gc, fake):
+    gc.post("/api/members", json={"name": "Mia"})
+    leo = gc.post("/api/members", json={"name": "Leo"}).json()["id"]
+    for refused in (lambda: gc.post("/api/members", json={"name": "Mia"}),
+                    lambda: gc.put(f"/api/members/{leo}", json={"name": "Mia"})):
+        assert refused().status_code == 409
+        assert not gc.app.state.db.in_transaction  # an open one keeps the database locked
+    assert gc.sync()["error"] is None
+
+
+def test_locked_database_is_reported_and_retried(gc, monkeypatch):
+    def locked(path):
+        raise sqlite3.OperationalError("database is locked")
+    with monkeypatch.context() as m:
+        m.setattr("skybolt.gsync.dbmod.connect", locked)
+        assert gc.sync()["error"] == "database is locked"
+    assert gc.sync()["error"] is None
+
+
+def test_sync_thread_survives_a_crash(gc, monkeypatch):
+    calls, again = [], threading.Event()
+
+    def sync(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        again.set()
+    monkeypatch.setattr(Syncer, "sync", sync)
+    s = Syncer(dataclasses.replace(gc.app.state.settings, google_sync_seconds=60), gc.app.state.google)
+    s.wake.set()  # do not wait a minute for the second round
+    s.start()
+    try:
+        assert again.wait(5)
+    finally:
+        s.stop()
+
+
+def test_one_broken_calendar_does_not_stop_the_others(gc, fake):
+    gc.put(f"/api/google/calendars/{urllib.parse.quote(FAMILY, safe='')}", json={"enabled": True})
+    for broken, ok in ((PRIMARY, FAMILY), (FAMILY, PRIMARY)):  # whichever comes first
+        fake.broken = {broken: 404}
+        fake.put(ok, {"id": f"in-{ok}", "summary": ok, "start": {"date": "2026-11-05"}, "end": {"date": "2026-11-06"}})
+        assert "Broken" in gc.sync()["error"]
+        assert ok in [e["title"] for e in week(gc)]
+    fake.broken = {}
+    assert gc.sync()["error"] is None

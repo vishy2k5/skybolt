@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
+from .db import write
 from .models import ShoppingDone, ShoppingIn, ShoppingOut
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
@@ -80,63 +81,57 @@ def suggestions(request: Request):
 @router.post("", response_model=ShoppingOut, status_code=201)
 def add_item(request: Request, item: ShoppingIn, response: Response):
     """Adding something already on the list does not duplicate it: an open one stays as is, a checked one comes back."""
-    db = _db(request)
-    same = _same_name(db, item.list, item.name)
-    if same is not None:
-        response.status_code = 200
-        if same["done"]:
-            _remember(db, item.list, same["name"])  # bought again
-        if same["done"] or (item.note and item.note != same["note"]):
-            db.execute("UPDATE shopping_items SET done=0, done_at=NULL, note=? WHERE id=?",
-                       (item.note or same["note"], same["id"]))
-            db.commit()
-        return _out(_get(db, same["id"]))
-    if db.execute("SELECT COUNT(*) FROM shopping_items WHERE list=?", (item.list,)).fetchone()[0] >= MAX_ITEMS:
-        raise HTTPException(422, "this list is full: clear some checked items first")
-    cur = db.execute("INSERT INTO shopping_items (name,note,list) VALUES (?,?,?)", (item.name, item.note, item.list))
-    _remember(db, item.list, item.name)
-    db.commit()
-    return _out(_get(db, cur.lastrowid))
+    with write(_db(request)) as db:
+        same = _same_name(db, item.list, item.name)
+        if same is not None:
+            response.status_code = 200
+            if same["done"]:
+                _remember(db, item.list, same["name"])  # bought again
+            if same["done"] or (item.note and item.note != same["note"]):
+                db.execute("UPDATE shopping_items SET done=0, done_at=NULL, note=? WHERE id=?",
+                           (item.note or same["note"], same["id"]))
+            return _out(_get(db, same["id"]))
+        if db.execute("SELECT COUNT(*) FROM shopping_items WHERE list=?", (item.list,)).fetchone()[0] >= MAX_ITEMS:
+            raise HTTPException(422, "this list is full: clear some checked items first")
+        cur = db.execute("INSERT INTO shopping_items (name,note,list) VALUES (?,?,?)", (item.name, item.note, item.list))
+        _remember(db, item.list, item.name)
+        return _out(_get(db, cur.lastrowid))
 
 
 @router.delete("/done")
 def clear_done(request: Request, list: str | None = Query(default=None, pattern="^(grocery|order)$")):
     """Remove every checked item (from one list, or both). The removed items come back in the answer, so a client can undo."""
-    db = _db(request)
-    where, args = "done=1" + (" AND list=?" if list else ""), (list,) if list else ()
-    rows = db.execute(f"SELECT * FROM shopping_items WHERE {where} ORDER BY id", args).fetchall()
-    db.execute(f"DELETE FROM shopping_items WHERE {where}", args)
-    db.commit()
-    return {"deleted": len(rows), "items": [_out(r) for r in rows]}
+    with write(_db(request)) as db:
+        where, args = "done=1" + (" AND list=?" if list else ""), (list,) if list else ()
+        rows = db.execute(f"SELECT * FROM shopping_items WHERE {where} ORDER BY id", args).fetchall()
+        db.execute(f"DELETE FROM shopping_items WHERE {where}", args)
+        return {"deleted": len(rows), "items": [_out(r) for r in rows]}
 
 
 @router.put("/{item_id}", response_model=ShoppingOut)
 def update_item(request: Request, item_id: int, item: ShoppingIn):
-    db = _db(request)
-    old = _get(db, item_id)
-    if _same_name(db, item.list, item.name, skip=item_id) is not None:
-        raise HTTPException(409, "that is already on the list")
-    if (old["list"], old["name"]) != (item.list, item.name):  # renamed (a fixed typo) or moved: the suggestion follows it
-        _remember(db, item.list, item.name, uses=_forget(db, old["list"], old["name"]) or 1)
-    db.execute("UPDATE shopping_items SET name=?, note=?, list=? WHERE id=?", (item.name, item.note, item.list, item_id))
-    db.commit()
-    return _out(_get(db, item_id))
+    with write(_db(request)) as db:
+        old = _get(db, item_id)
+        if _same_name(db, item.list, item.name, skip=item_id) is not None:
+            raise HTTPException(409, "that is already on the list")
+        if (old["list"], old["name"]) != (item.list, item.name):  # renamed (a fixed typo) or moved: the suggestion follows it
+            _remember(db, item.list, item.name, uses=_forget(db, old["list"], old["name"]) or 1)
+        db.execute("UPDATE shopping_items SET name=?, note=?, list=? WHERE id=?", (item.name, item.note, item.list, item_id))
+        return _out(_get(db, item_id))
 
 
 @router.patch("/{item_id}", response_model=ShoppingOut)
 def set_done(request: Request, item_id: int, body: ShoppingDone):
-    db = _db(request)
-    _get(db, item_id)
-    when = datetime.now(timezone.utc).isoformat(timespec="seconds") if body.done else None
-    db.execute("UPDATE shopping_items SET done=?, done_at=? WHERE id=?", (int(body.done), when, item_id))
-    db.commit()
-    return _out(_get(db, item_id))
+    with write(_db(request)) as db:
+        _get(db, item_id)
+        when = datetime.now(timezone.utc).isoformat(timespec="seconds") if body.done else None
+        db.execute("UPDATE shopping_items SET done=?, done_at=? WHERE id=?", (int(body.done), when, item_id))
+        return _out(_get(db, item_id))
 
 
 @router.delete("/{item_id}", status_code=204)
 def delete_item(request: Request, item_id: int):
-    db = _db(request)
-    r = _get(db, item_id)
-    _forget(db, r["list"], r["name"])  # deleting (as opposed to clearing) means it was a mistake: stop suggesting it
-    db.execute("DELETE FROM shopping_items WHERE id=?", (item_id,))
-    db.commit()
+    with write(_db(request)) as db:
+        r = _get(db, item_id)
+        _forget(db, r["list"], r["name"])  # deleting (as opposed to clearing) means it was a mistake: stop suggesting it
+        db.execute("DELETE FROM shopping_items WHERE id=?", (item_id,))
