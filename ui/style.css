@@ -1,10 +1,11 @@
 /* Sized for 1024x600; rem scales with width so 1280x800 works too. */
-:root { --bg:#14171c; --panel:#1d222a; --panel2:#262c36; --line:#323a47; --text:#eef1f5; --dim:#9aa5b5;
+:root { color-scheme:dark; --bg:#14171c; --panel:#1d222a; --panel2:#262c36; --line:#323a47; --text:#eef1f5; --dim:#9aa5b5;
         --accent:#4f9cf9; --ok:#4cc38a; --bad:#ef6b6b; --tap:3.1rem; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html { font-size:calc(100vw / 64); } /* 16px @1024, 20px @1280 */
 html,body { margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden;
             font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; user-select:none; }
+.ic { width:1em; height:1em; vertical-align:-.125em; flex:none; }  /* js/icons.js */
 button { font:inherit; color:inherit; background:var(--panel2); border:0; border-radius:.7rem; min-height:var(--tap);
          padding:0 1rem; cursor:pointer; }
 button:active { filter:brightness(1.3); }
@@ -19,13 +20,13 @@ textarea { padding:.6rem .8rem; min-height:4rem; resize:none; }
 #clock { min-width:9.5rem; line-height:1.15; }
 #time { font-size:1.9rem; font-weight:700; } #date { color:var(--dim); font-size:.85rem; }
 #wx-chip { display:flex; align-items:center; gap:.5rem; padding:0 .9rem; background:var(--panel2); font-size:1.3rem; }
-#wx-chip small { font-size:.75rem; color:var(--dim); line-height:1.2; text-align:left; }
+#wx-chip small { font-size:.75rem; color:var(--dim); line-height:1.2; text-align:left; white-space:nowrap; }
 #wx-chip .ico { font-size:1.7rem; }
 .spacer { flex:1; }
 #views { display:flex; background:var(--panel2); border-radius:.7rem; padding:.2rem; gap:.2rem; }
 #views button { background:transparent; min-height:2.6rem; padding:0 .9rem; }
 #views button.on { background:var(--accent); color:#fff; font-weight:600; }
-#chores-btn { position:relative; }
+#chores-btn { position:relative; white-space:nowrap; }
 .badge { background:var(--bad); color:#fff; border-radius:1rem; font-size:.75rem; padding:.05rem .45rem; margin-left:.3rem; }
 #add-btn { width:var(--tap); padding:0; font-size:1.8rem; line-height:1; }
 
@@ -187,6 +188,7 @@ textarea { padding:.6rem .8rem; min-height:4rem; resize:none; }
 .kb-r { display:flex; gap:.35rem; justify-content:center; }
 .kb-key { flex:1 1 0; max-width:4.6rem; min-height:2.9rem; padding:0; font-size:1.15rem; background:var(--panel2); border:1px solid var(--line); }
 .kb-fn { flex:1.5 1 0; max-width:6rem; font-size:.95rem; color:var(--dim); }
+.kb-fn .ic { font-size:1.4rem; }
 .kb-fn.on { background:var(--accent); color:#fff; }
 .kb-space { flex:6 1 0; max-width:none; }
 .kb-done { background:var(--accent); color:#fff; }

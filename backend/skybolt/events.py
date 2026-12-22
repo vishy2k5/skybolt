@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from . import recur
-from .db import write
+from .db import Database, write
 from .gsync import WRITABLE
 from .models import EventIn, EventOut
 
@@ -22,7 +22,7 @@ def _row(r: sqlite3.Row) -> EventOut:
     return EventOut.model_validate(d)
 
 
-def _db(request: Request) -> sqlite3.Connection:
+def _db(request: Request) -> Database:
     return request.app.state.db
 
 

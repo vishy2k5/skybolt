@@ -402,7 +402,9 @@ def test_failed_write_does_not_block_sync(gc, fake):
     for refused in (lambda: gc.post("/api/members", json={"name": "Mia"}),
                     lambda: gc.put(f"/api/members/{leo}", json={"name": "Mia"})):
         assert refused().status_code == 409
-        assert not gc.app.state.db.in_transaction  # an open one keeps the database locked
+        other = sqlite3.connect(gc.app.state.settings.db_path, timeout=0)
+        other.execute("BEGIN IMMEDIATE")  # raises if the refused request left the database locked
+        other.close()
     assert gc.sync()["error"] is None
 
 

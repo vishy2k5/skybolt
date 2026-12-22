@@ -1,3 +1,4 @@
+import { svg } from './icons.js';
 import { $, esc } from './util.js';
 
 const ov = $('#overlay');
@@ -6,7 +7,7 @@ let onClose = null;
 export function openSheet({ title, right = false, close }) {
   ov.className = 'open' + (right ? ' right' : '');
   ov.innerHTML = `<div class="sheet"><div class="sheet-h"><h3>${esc(title)}</h3>
-    <button data-close aria-label="Close">✕</button></div><div class="sheet-b"></div><div class="sheet-f" hidden></div></div>`;
+    <button data-close aria-label="Close">${svg('close')}</button></div><div class="sheet-b"></div><div class="sheet-f" hidden></div></div>`;
   onClose = close || null;
   const foot = $('.sheet-f', ov);
   return {

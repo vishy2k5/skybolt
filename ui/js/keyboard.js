@@ -2,6 +2,8 @@
 // Shown only when the page is loaded from the Pi itself (127.0.0.1 / localhost); phones use their own keyboard.
 // Override with ?kb=1 (force on) or ?kb=0 (force off). A physical keyboard still works as normal.
 
+import { svg } from './icons.js';
+
 const param = new URLSearchParams(location.search).get('kb');
 const ON = param === '1' || (param !== '0' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname));
 
@@ -36,11 +38,11 @@ if (ON) {
   const draw = () => {
     const sym = layer === 'sym', rows = ROWS[sym ? 'sym' : caps || shift ? 'upper' : 'lower'];
     const key = (k, txt, cls = '') => `<button data-k="${k === '"' ? '&quot;' : k}" class="kb-key ${cls}">${txt}</button>`;
-    const fn = { '^': caps ? '⇪' : '⇧', '<': '⌫' };
+    const fn = { '^': svg(caps ? 'caps' : 'shift'), '<': svg('backspace') };
     const html = rows.map(r => `<div class="kb-r">${[...r].map(c => '^<'.includes(c)
       ? key(c, fn[c], 'kb-fn' + (c === '^' && (shift || caps) ? ' on' : '')) : key(c, c)).join('')}</div>`);
     html.push(`<div class="kb-r">${key(sym ? '@abc' : '@sym', sym ? 'ABC' : '?123', 'kb-fn')}${key(',', ',')}${key(' ', 'space', 'kb-space')}${key('.', '.')}
-      ${key('@enter', target?.tagName === 'TEXTAREA' ? '↵' : 'Done', 'kb-fn kb-done')}</div>`);
+      ${key('@enter', target?.tagName === 'TEXTAREA' ? svg('enter') : 'Done', 'kb-fn kb-done')}</div>`);
     kb.innerHTML = html.join('');
   };
 

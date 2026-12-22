@@ -37,7 +37,7 @@ def create_app(settings: Settings | None = None, google_http=urllib_http) -> Fas
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.db = dbmod.connect(settings.db_path)
+        app.state.db = dbmod.Database(settings.db_path)
         app.state.settings = settings
         app.state.weather_cache = {}
         app.state.weather_fetch = weathermod.fetch_open_meteo

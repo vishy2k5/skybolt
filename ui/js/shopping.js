@@ -1,12 +1,13 @@
 // Shopping page: two lists side by side, "Groceries" (the store) and "To order" (online). Type an item and tap Add, tap the
 // circle to check it off, tap the name to edit. Checked items drop to the bottom until "Clear" (which can be undone for a
 // few seconds). Under each add box are one-tap suggestions: things bought before that are not on the list now, narrowed as you type.
+import { svg } from './icons.js';
 import { api } from './api.js';
 import { esc, $ } from './util.js';
 import { openSheet, closeSheet } from './modal.js';
 
-const LISTS = [{ id: 'grocery', name: 'Groceries', icon: '🛒', color: 'var(--ok)', hint: 'Add to the grocery list' },
-               { id: 'order', name: 'To order', icon: '📦', color: 'var(--accent)', hint: 'Add something to order' }];
+const LISTS = [{ id: 'grocery', name: 'Groceries', icon: svg('cart'), color: 'var(--ok)', hint: 'Add to the grocery list' },
+               { id: 'order', name: 'To order', icon: svg('box'), color: 'var(--accent)', hint: 'Add something to order' }];
 
 const UNDO_MS = 8000, CHIPS = 12;
 let actions, page, timer, undoTimer;
@@ -16,7 +17,7 @@ const inList = (id, done) => st.items.filter(i => i.list === id && i.done === do
 
 function row(i) {
   return `<div class="si ${i.done ? 'done' : ''}" data-item="${i.id}">
-    <button class="si-chk" data-check aria-label="${i.done ? 'Put back on the list' : 'Got it'}">${i.done ? '✓' : ''}</button>
+    <button class="si-chk" data-check aria-label="${i.done ? 'Put back on the list' : 'Got it'}">${i.done ? svg('check') : ''}</button>
     <div class="si-b"><div class="ti">${esc(i.name)}</div>${i.note ? `<div class="sub">${esc(i.note)}</div>` : ''}</div></div>`;
 }
 
@@ -36,7 +37,7 @@ function draw() {
   for (const L of LISTS) {
     const col = $(`[data-list="${L.id}"]`, page), open = inList(L.id, false), done = inList(L.id, true), list = $('.sl-items', col);
     const old = list.scrollTop;
-    $('.sl-count', col).textContent = open.length ? `${open.length} to get` : st.items.some(i => i.list === L.id) ? 'All done 🎉' : 'Nothing yet';
+    $('.sl-count', col).innerHTML = open.length ? `${open.length} to get` : st.items.some(i => i.list === L.id) ? `All done ${svg('party')}` : 'Nothing yet';
     list.innerHTML = (open.map(row).join('') || (done.length ? '' : `<div class="none">Nothing here yet.<br>Type above to add something.</div>`))
       + (done.length ? `<div class="si-sep"><span>Got it (${done.length})</span><button data-clear="${L.id}">Clear</button></div>${done.map(row).join('')}` : '');
     list.scrollTop = old;
