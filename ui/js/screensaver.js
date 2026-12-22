@@ -4,6 +4,7 @@
 // Tap anywhere to close it and land on today's calendar. Plain JS and CSS, no dependencies, only gentle fades.
 // Active only when the page is loaded from the Pi itself; ?ss=1 forces it on, ?ss=0 off. Open it now with ?open=screensaver.
 // Test knobs: ?ssmode=dashboard|photos|both, ?ssrotate=ms (per card), ?ssphoto=ms (per photo), ?ssperround=n, ?sscard=n.
+import { svg } from './icons.js';
 import { api } from './api.js';
 import { addDays, dkey, esc, fmt, fmtTime, iso, onDay, parse, sameDay, startOfDay } from './util.js';
 import { colorOf } from './views.js';
@@ -41,7 +42,7 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const sortEv = (a, b) => (b.all_day - a.all_day) || a.start.localeCompare(b.start);
 
 function columns() {
-  return [{ id: null, name: 'Everyone', color: FAMILY, icon: '👪' },
+  return [{ id: null, name: 'Everyone', color: FAMILY, icon: svg('family') },
     ...cfg.state.members.map(m => ({ id: m.id, name: m.name, color: m.color, icon: [...m.name.trim()][0]?.toUpperCase() || '?' }))];
 }
 
@@ -80,7 +81,7 @@ function agendaCard() {
   let html = '';
   if (shownToday.length) html += `<div class="ss-day">Today</div>${shownToday.map(row).join('')}`;
   if (shownTom.length) html += `<div class="ss-day">Tomorrow</div>${shownTom.map(row).join('')}`;
-  if (!html) html = '<div class="ss-empty"><span>🌿</span>Nothing on the calendar<br>for today or tomorrow</div>';
+  if (!html) html = `<div class="ss-empty"><span>${svg('leaf')}</span>Nothing on the calendar<br>for today or tomorrow</div>`;
   return { title: 'Up next', meta: fmt(now, { weekday: 'long' }), html };
 }
 
@@ -95,10 +96,10 @@ function choresCard() {
   const body = cols.map(c => {
     const all = c.total > 0 && c.done === c.total;
     return `<div class="ss-pc"><div class="ring ${all ? 'full' : ''}" style="--c:${c.color};--p:${c.pct}"><span class="av big ${c.id == null ? 'fam' : ''}" style="--c:${c.color}">${c.icon}</span></div>
-      <div class="nm">${esc(c.name)}</div><div class="pr ${all ? 'ok' : ''}">${all ? 'All done 🎉' : c.total ? `${c.done} of ${c.total}` : 'To do'}</div>
+      <div class="nm">${esc(c.name)}</div><div class="pr ${all ? 'ok' : ''}">${all ? `All done ${svg('party')}` : c.total ? `${c.done} of ${c.total}` : 'To do'}</div>
       <div class="ss-pend">${c.pending.slice(0, 3).map(x => esc(x.title)).join('<br>')}${c.pending.length > 3 ? `<br>+${c.pending.length - 3} more` : ''}</div></div>`;
   }).join('');
-  return { title: 'Chores', meta: left ? `${left} to do` : 'All done 🎉', html: `<div class="ss-pcols">${body}</div>` };
+  return { title: 'Chores', meta: left ? `${left} to do` : `All done ${svg('party')}`, html: `<div class="ss-pcols">${body}</div>` };
 }
 
 function weekCard() {
@@ -113,9 +114,9 @@ function weekCard() {
   days.forEach(d => data.events.filter(e => e.all_day && dkey(parse(e.start)) === dkey(d)).forEach(e => specials.push({ d, e })));
   const busiest = per.reduce((b, l, i) => (l.length > per[b].length ? i : b), 0);
   const foot = specials.length
-    ? specials.slice(0, 3).map(({ d, e }) => `<div class="ss-sp"><span>${e.repeat === 'yearly' ? '🎂' : '📌'}</span><b>${esc(e.title)}</b><small>${sameDay(d, now) ? 'Today' : fmt(d, { weekday: 'long' })}</small></div>`).join('')
-    : per[busiest].length ? `<div class="ss-sp"><span>📈</span><b>Busiest day</b><small>${fmt(days[busiest], { weekday: 'long' })} · ${plural(per[busiest].length, 'event')}</small></div>`
-    : '<div class="ss-empty"><span>🌿</span>A quiet week ahead</div>';
+    ? specials.slice(0, 3).map(({ d, e }) => `<div class="ss-sp"><span>${e.repeat === 'yearly' ? svg('cake') : svg('pin')}</span><b>${esc(e.title)}</b><small>${sameDay(d, now) ? 'Today' : fmt(d, { weekday: 'long' })}</small></div>`).join('')
+    : per[busiest].length ? `<div class="ss-sp"><span>${svg('trend')}</span><b>Busiest day</b><small>${fmt(days[busiest], { weekday: 'long' })} · ${plural(per[busiest].length, 'event')}</small></div>`
+    : `<div class="ss-empty"><span>${svg('leaf')}</span>A quiet week ahead</div>`;
   return { title: 'Your week', meta: `${fmt(days[0], { month: 'short', day: 'numeric' })} – ${fmt(days[6], { month: 'short', day: 'numeric' })}`,
            html: `<div class="ss-days">${tiles}</div><div class="ss-foot">${foot}</div>` };
 }
@@ -125,11 +126,11 @@ function forecastCard() {
   if (!w) return null;
   const c = w.current, u = w.units, d0 = w.daily[0];
   const tiles = w.daily.slice(0, 5).map((d, i) => `<div class="ss-d"><span>${i === 0 ? 'Today' : fmt(parse(d.date), { weekday: 'short' })}</span>
-    <div class="ss-wi">${icon(d.code)}</div><b>${d.high}°</b><small>${d.low}°${d.precip > 0 ? ` · 💧${d.precip}%` : ''}</small></div>`).join('');
+    <div class="ss-wi">${icon(d.code)}</div><b>${d.high}°</b><small>${d.low}°${d.precip > 0 ? ` · ${svg('drop')}${d.precip}%` : ''}</small></div>`).join('');
   return { title: 'Forecast', meta: esc(w.location), html: `
     <div class="ss-now"><div class="ss-big">${icon(c.code, c.is_day)}</div><div><b>${c.temp}${u.temp}</b><span>${esc(label(c.code))}</span>
       <small>Feels like ${c.feels_like}° · Humidity ${c.humidity}% · Wind ${c.wind} ${u.wind}</small>
-      <small>☀️ ${fmtTime(parse(d0.sunrise))} &nbsp;🌇 ${fmtTime(parse(d0.sunset))}</small></div></div>
+      <small>${svg('sunrise')} ${fmtTime(parse(d0.sunrise))} &nbsp;${svg('sunset')} ${fmtTime(parse(d0.sunset))}</small></div></div>
     <div class="ss-days five">${tiles}</div>` };
 }
 
@@ -143,7 +144,7 @@ function paintLeft() {
   el.querySelector('.ss-time').innerHTML = `${get('hour')}<span class="colon">:</span>${get('minute')}${get('dayPeriod') ? `<small>${get('dayPeriod')}</small>` : ''}`;
   el.querySelector('.ss-date').textContent = fmt(now, { weekday: 'long', month: 'long', day: 'numeric' });
   const ev = todayEvents(now).length, ch = choresToday().filter(c => !c.done).length + data.open.length;
-  el.querySelector('.ss-greet').innerHTML = `<b>${greeting(h)}</b>${ev || ch ? `<br>${[ev ? plural(ev, 'event') + ' left today' : '', ch ? plural(ch, 'chore') + ' to do' : ''].filter(Boolean).join(' · ')}` : '<br>All clear today 🎉'}`;
+  el.querySelector('.ss-greet').innerHTML = `<b>${greeting(h)}</b>${ev || ch ? `<br>${[ev ? plural(ev, 'event') + ' left today' : '', ch ? plural(ch, 'chore') + ' to do' : ''].filter(Boolean).join(' · ')}` : `<br>All clear today ${svg('party')}`}`;
   const w = cfg.state.weather;
   el.querySelector('.ss-wx').innerHTML = w ? `<span>${icon(w.current.code, w.current.is_day)}</span><b>${w.current.temp}°</b>
     <small>${esc(label(w.current.code))}<br>H ${w.daily[0].high}° · L ${w.daily[0].low}°</small>` : '';
@@ -181,9 +182,9 @@ function paintPill(now = new Date()) {
   const get = t => parts.find(p => p.type === t)?.value || '';
   const w = cfg.state.weather, next = nextEventText(now);
   el.querySelector('.ss-ptime').innerHTML = `${get('hour')}:${get('minute')}${get('dayPeriod') ? `<small>${get('dayPeriod')}</small>` : ''}`;
-  el.querySelector('.ss-pmeta').textContent = [fmt(now, { weekday: 'long', month: 'long', day: 'numeric' }), w ? `${icon(w.current.code, w.current.is_day)} ${w.current.temp}°` : ''].filter(Boolean).join('  ·  ');
+  el.querySelector('.ss-pmeta').innerHTML = [fmt(now, { weekday: 'long', month: 'long', day: 'numeric' }), w ? `${icon(w.current.code, w.current.is_day)} ${w.current.temp}°` : ''].filter(Boolean).join('  ·  ');
   const chip = el.querySelector('.ss-next');
-  chip.hidden = !next; chip.innerHTML = next ? `<span>📅</span><b>${next}</b>` : '';
+  chip.hidden = !next; chip.innerHTML = next ? `<span>${svg('calendar')}</span><b>${next}</b>` : '';
 }
 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };

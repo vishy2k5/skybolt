@@ -1,3 +1,4 @@
+import { svg } from './icons.js';
 import { api } from './api.js';
 import { dkey, esc, parse } from './util.js';
 import { openSheet, closeSheet } from './modal.js';
@@ -34,7 +35,7 @@ export function openEventForm(state, actions, ev, defaultDay, hour = null) {
       <div class="f"><label>Title</label><input id="e-title" value="${esc(f.title)}" placeholder="Event title" maxlength="200"></div>
       <div class="row"><div class="f"><label>Starts</label><input id="e-sd" type="date" value="${f.sd}"></div>
         <div class="f"><label>Ends</label><input id="e-ed" type="date" value="${f.ed}"></div></div>
-      <div class="f"><button class="pill ${f.allDay ? 'on' : ''}" data-allday>${f.allDay ? '✓ ' : ''}All day</button></div>
+      <div class="f"><button class="pill ${f.allDay ? 'on' : ''}" data-allday>${f.allDay ? svg('check') + ' ' : ''}All day</button></div>
       ${f.allDay ? '' : `<div class="row"><div class="f"><label>From</label><input id="e-st" type="time" value="${f.st}"></div>
         <div class="f"><label>To</label><input id="e-et" type="time" value="${f.et}"></div></div>`}
       <div class="f"><label>Who</label><div class="pills">
@@ -43,7 +44,7 @@ export function openEventForm(state, actions, ev, defaultDay, hour = null) {
       ${single ? '' : `<div class="f"><label>Repeat</label><div class="pills">
         ${REPEATS.map(([v, l]) => `<button class="pill ${f.repeat === v ? 'on' : ''}" data-repeat="${v}">${l}</button>`).join('')}
         ${ev?.repeat === 'custom' ? `<button class="pill ${f.repeat === 'custom' ? 'on' : ''}" data-repeat="custom">Custom (set in Google)</button>` : ''}
-        <button class="pill ${f.allDay && f.repeat === 'yearly' ? 'on' : ''}" data-birthday>🎂 Birthday</button></div></div>`}
+        <button class="pill ${f.allDay && f.repeat === 'yearly' ? 'on' : ''}" data-birthday>${svg('cake')} Birthday</button></div></div>`}
       ${cals.length > 1 && !single && !readOnly ? `<div class="f"><label>Calendar</label><div class="pills">
         ${cals.map(c => `<button class="pill ${f.calendar_id === c.id ? 'on' : ''}" style="--c:${c.color}" data-cal="${esc(c.id)}"><span class="dot" style="--c:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div></div>` : ''}
       ${readOnly ? '<div class="note">This event is from a view-only Google calendar.</div>' : ''}

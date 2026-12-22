@@ -1,5 +1,6 @@
 // Chores page, Skylight-style: one column per person for the chosen day (plus a shared "Everyone" column), a week strip
 // to pick the day, big check cards grouped by time of day, and a progress ring on each person.
+import { svg } from './icons.js';
 import { api } from './api.js';
 import { addDays, dkey, esc, fmt, fmtTime, sameDay, startOfWeek, $ } from './util.js';
 import { openSheet, closeSheet } from './modal.js';
@@ -15,7 +16,7 @@ const st = { day: new Date(), chores: [], open: [] };  // chores = the whole wee
 
 const isToday = () => sameDay(st.day, new Date());
 const weekOf = d => Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(d), i));
-const columns = () => [{ id: null, name: 'Everyone', color: FAMILY, icon: '👪' },
+const columns = () => [{ id: null, name: 'Everyone', color: FAMILY, icon: svg('family') },
   ...app.members.map(m => ({ id: m.id, name: m.name, color: m.color, icon: [...m.name.trim()][0]?.toUpperCase() || '?' }))];
 
 function sectionOf(c) {
@@ -36,10 +37,10 @@ function itemsFor(col) {
 
 function card(c, col) {
   const sub = [c.start_time ? `${clock(c.start_time)}${c.end_time ? ' – ' + clock(c.end_time) : ''}` : '',
-               c.repeat !== 'none' ? '🔁 ' + (c.repeat === 'daily' ? 'Daily' : 'Weekly') : '',
+               c.repeat !== 'none' ? svg('repeat') + ' ' + (c.repeat === 'daily' ? 'Daily' : 'Weekly') : '',
                c.overdue ? fmt(new Date(c.day + 'T12:00:00'), { month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(' · ');
   return `<div class="cc ${c.done ? 'done' : ''} ${c.overdue ? 'late' : ''}" data-chore="${c.id}" data-day="${c.day || ''}" style="--c:${col.color}">
-    <button class="cc-chk" data-check aria-label="${c.done ? 'Mark not done' : 'Mark done'}">${c.done ? '✓' : ''}</button>
+    <button class="cc-chk" data-check aria-label="${c.done ? 'Mark not done' : 'Mark done'}">${c.done ? svg('check') : ''}</button>
     <div class="cc-b"><div class="ti">${esc(c.title)}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>`;
 }
 
@@ -54,7 +55,7 @@ function column(col) {
   return `<section class="col" style="--c:${col.color}">
     <header class="ch"><div class="ring ${allDone ? 'full' : ''}" style="--p:${pct}"><span class="av big ${col.id == null ? 'fam' : ''}" style="--c:${col.color}">${col.icon}</span></div>
       <div class="nm">${esc(col.name)}</div>
-      <div class="pr ${allDone ? 'ok' : ''}">${total ? (allDone ? 'All done! 🎉' : `${done} of ${total} done`) : 'Nothing planned'}</div></header>
+      <div class="pr ${allDone ? 'ok' : ''}">${total ? (allDone ? `All done! ${svg('party')}` : `${done} of ${total} done`) : 'Nothing planned'}</div></header>
     <div class="cl">${body || '<div class="none">Nothing for this day</div>'}
       <button class="cc-add" data-addfor="${col.id ?? ''}">+ Add chore</button></div></section>`;
 }
@@ -95,12 +96,12 @@ function openForm(chore, preset = {}) {
   const render = () => {
     sheet.body.innerHTML = `
       <div class="f"><label>What needs doing?</label><input id="c-title" value="${esc(f.title)}" placeholder="e.g. Empty dishwasher" maxlength="200"></div>
-      <div class="f"><label>Who</label>${pills('who', [['', '👪 Everyone', FAMILY],
+      <div class="f"><label>Who</label>${pills('who', [['', `${svg('family')} Everyone`, FAMILY],
         ...app.members.map(m => [m.id, `<span class="dot" style="--c:${m.color}"></span>${esc(m.name)}`, m.color]), ['new', '+ New person']],
         f.newPerson ? 'new' : (f.member_id ?? ''))}
         ${f.newPerson ? `<input id="c-person" style="margin-top:.5rem" placeholder="Name" value="${esc(f.personName)}" maxlength="40">` : ''}</div>
       <div class="row"><div class="f"><label>${f.repeat !== 'none' ? 'Starts' : 'Date'}</label><input id="c-date" type="date" value="${f.due || ''}"></div>
-        <div class="f"><label>&nbsp;</label><button class="pill ${f.allDay ? 'on' : ''}" data-allday style="width:100%">${f.allDay ? '✓ ' : ''}All day</button></div></div>
+        <div class="f"><label>&nbsp;</label><button class="pill ${f.allDay ? 'on' : ''}" data-allday style="width:100%">${f.allDay ? svg('check') + ' ' : ''}All day</button></div></div>
       ${f.allDay ? '' : `<div class="row"><div class="f"><label>From</label><input id="c-st" type="time" value="${f.st}"></div>
         <div class="f"><label>To</label><input id="c-et" type="time" value="${f.et}"></div></div>`}
       <div class="f"><label>Repeat</label>${pills('repeat', REPEAT, f.repeat)}</div>

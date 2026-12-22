@@ -1,3 +1,4 @@
+import { svg } from './icons.js';
 import { api } from './api.js';
 import { esc } from './util.js';
 import { openSheet } from './modal.js';
@@ -34,7 +35,7 @@ function googleSection(g, armed, editClient) {
   else {
     h += `<div class="note">Signed in as <b>${esc(g.account || '')}</b>. Tap a calendar to show or hide it.</div>
       ${g.calendars.map(c => `<button class="prow" data-gcal="${esc(c.id)}"><span class="dot" style="--c:${c.color}"></span>${esc(c.summary)}${c.writable ? '' : ' <small>(view only)</small>'}
-        <span class="go">${c.enabled ? '✓ Shown' : 'Hidden'}</span></button>`).join('')}
+        <span class="go">${c.enabled ? `${svg('check')} Shown` : 'Hidden'}</span></button>`).join('')}
       <div class="pills" style="margin-top:.5rem"><button data-gsync>Sync now</button><span class="spacer"></span>
         <button class="danger" data-gdisc>${armed ? 'Tap again to disconnect' : 'Disconnect'}</button></div>`;
   }
