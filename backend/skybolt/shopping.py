@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from .db import write
+from .db import Database, write
 from .models import ShoppingDone, ShoppingIn, ShoppingOut
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
@@ -13,7 +13,7 @@ HISTORY_MAX = 300  # remembered names per list (the least used and oldest go fir
 SUGGESTIONS = 30  # names offered per list
 
 
-def _db(request: Request) -> sqlite3.Connection:
+def _db(request: Request) -> Database:
     return request.app.state.db
 
 

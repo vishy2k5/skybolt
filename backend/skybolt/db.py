@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+import weakref
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -133,13 +134,22 @@ def _migrate_chores(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def connect(path: Path) -> sqlite3.Connection:
-    if str(path) != ":memory:":
-        path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+class _Connection(sqlite3.Connection):
+    """A plain connection that can be weakly referenced."""
+
+
+def _open(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, check_same_thread=False, factory=_Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Open the database, creating or migrating the tables if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = _open(path)
     conn.executescript(SCHEMA)
     _migrate_events(conn)
     _migrate_chores(conn)
@@ -147,13 +157,43 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
-_write_lock = threading.Lock()  # request threads share one connection, and a connection has one transaction at a time
+class Database:
+    """The app's database, with one connection per thread. Requests run in parallel threads, and threads that share a
+    connection get errors or even each other's rows. A thread's connection goes away with the thread."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        connect(path).close()  # create or migrate once, before any request
+        self._local = threading.local()
+        self._open: weakref.WeakSet[sqlite3.Connection] = weakref.WeakSet()
+        self._lock = threading.Lock()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = self._local.conn = _open(self.path)
+            with self._lock:
+                self._open.add(c)
+        return c
+
+    def execute(self, sql: str, args=()) -> sqlite3.Cursor:
+        return self.conn.execute(sql, args)
+
+    def close(self) -> None:
+        with self._lock:
+            for c in list(self._open):
+                c.close()
+
+
+_write_lock = threading.Lock()  # SQLite takes one writer at a time: queue here instead of polling its lock
 
 
 @contextmanager
-def write(conn: sqlite3.Connection):
-    """One write transaction on the shared connection: commits at the end, rolls back on any error. Without the
+def write(db: Database):
+    """One write transaction on this thread's connection: commits at the end, rolls back on any error. Without the
     rollback a failed insert would keep the database locked for the Google sync. Reads made inside can't go stale."""
+    conn = db.conn
     with _write_lock:
         conn.execute("BEGIN IMMEDIATE")
         try:

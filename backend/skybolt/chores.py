@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from .db import write
+from .db import Database, write
 from .models import ChoreDone, ChoreIn, ChoreOut
 
 router = APIRouter(prefix="/api/chores", tags=["chores"])
@@ -12,7 +12,7 @@ MAX_RANGE_DAYS = 400
 DEFAULT_MINUTES = 30
 
 
-def _db(request: Request) -> sqlite3.Connection:
+def _db(request: Request) -> Database:
     return request.app.state.db
 
 
