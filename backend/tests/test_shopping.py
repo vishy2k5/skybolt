@@ -190,3 +190,65 @@ def test_history_is_capped(client, monkeypatch):
         client.patch(f"/api/shopping/{i}", json={"done": True})
     client.delete("/api/shopping/done")
     assert len(sug(client)["grocery"]) == 2
+
+
+# ---- the family's own items for the Add picker -------------------------------------------------------------------
+
+def custom(client, **params):
+    return [(i["name"], i["icon"], i["list"]) for i in client.get("/api/shopping/custom", params=params).json()]
+
+
+def test_custom_items_start_empty(client):
+    assert custom(client) == []
+
+
+def test_make_and_list_custom_items(client):
+    r = client.post("/api/shopping/custom", json={"name": "  Curry leaves ", "icon": "greens"})
+    assert r.status_code == 201
+    assert r.json() | {"id": 0} == {"id": 0, "name": "Curry leaves", "icon": "greens", "list": "grocery"}
+    client.post("/api/shopping/custom", json={"name": "Batteries", "icon": "box", "list": "order"})
+    assert custom(client) == [("Curry leaves", "greens", "grocery"), ("Batteries", "box", "order")]
+    assert custom(client, list="grocery") == [("Curry leaves", "greens", "grocery")]
+    assert client.get("/api/shopping/custom", params={"list": "nope"}).status_code == 422
+
+
+def test_custom_items_survive_a_restart(tmp_path):
+    s = Settings(db_path=tmp_path / "t.db", host="127.0.0.1", port=0, ui_dir=tmp_path / "none")
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
+        c.post("/api/shopping/custom", json={"name": "Paneer", "icon": "cheese"})
+    with TestClient(create_app(s), base_url="http://127.0.0.1") as c:
+        assert custom(c) == [("Paneer", "cheese", "grocery")]
+
+
+def test_making_a_custom_item_again_updates_it(client):
+    first = client.post("/api/shopping/custom", json={"name": "ghee", "icon": "jar"}).json()
+    again = client.post("/api/shopping/custom", json={"name": "Ghee", "icon": "butter"})
+    assert again.status_code == 200 and again.json()["id"] == first["id"]
+    assert custom(client) == [("Ghee", "butter", "grocery")]
+    # the same name on the other list is a different item
+    assert client.post("/api/shopping/custom", json={"name": "Ghee", "icon": "jar", "list": "order"}).status_code == 201
+
+
+@pytest.mark.parametrize("body", [{"name": "", "icon": "jar"}, {"name": "   ", "icon": "jar"}, {"name": "x" * 61, "icon": "jar"},
+                                  {"name": "a"}, {"name": "a", "icon": ""}, {"name": "a", "icon": "Jar"},
+                                  {"name": "a", "icon": "<svg>"}, {"name": "a", "icon": "j" * 33},
+                                  {"name": "a", "icon": "jar", "list": "other"}])
+def test_bad_custom_items_rejected(client, body):
+    assert client.post("/api/shopping/custom", json=body).status_code == 422
+
+
+def test_deleting_a_custom_item_leaves_the_list_alone(client):
+    c = client.post("/api/shopping/custom", json={"name": "Tamarind", "icon": "jar"}).json()
+    add(client, "Tamarind")
+    assert client.delete(f"/api/shopping/custom/{c['id']}").status_code == 204
+    assert custom(client) == []
+    assert names(client) == ["Tamarind"]
+    assert client.delete(f"/api/shopping/custom/{c['id']}").status_code == 404
+
+
+def test_custom_items_are_capped(client, monkeypatch):
+    monkeypatch.setattr("skybolt.shopping.MAX_CUSTOM", 2)
+    for n in ("A", "B"):
+        assert client.post("/api/shopping/custom", json={"name": n, "icon": "star"}).status_code == 201
+    assert client.post("/api/shopping/custom", json={"name": "C", "icon": "star"}).status_code == 422
+    assert client.post("/api/shopping/custom", json={"name": "a", "icon": "heart"}).status_code == 200  # an update still works

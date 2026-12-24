@@ -152,6 +152,29 @@ textarea { padding:.6rem .8rem; min-height:4rem; resize:none; }
 .si.done { opacity:.55; } .si.done .ti { text-decoration:line-through; } .si.done .si-chk { background:var(--c); }
 .si-sep { display:flex; align-items:center; justify-content:space-between; color:var(--dim); font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; margin:.5rem .2rem 0; flex:none; }
 .si-sep button { min-height:2.2rem; padding:0 .8rem; font-size:.8rem; background:transparent; border:1px solid var(--line); color:var(--dim); text-transform:none; }
+.si-ic { font-size:1.75rem; line-height:1; flex:none; }
+/* Add picker for Groceries (js/picker.js) */
+.pk-tabs { position:sticky; top:-.8rem; z-index:1; display:flex; gap:.4rem; overflow-x:auto; scrollbar-width:none; margin:-.8rem -.9rem .5rem;
+           padding:.5rem .9rem; background:var(--panel); border-bottom:1px solid var(--line); } .pk-tabs::-webkit-scrollbar { display:none; }
+.pk-tabs button { flex:none; min-height:2.4rem; padding:0 .85rem; border-radius:2rem; font-size:.85rem; white-space:nowrap; }
+.pk-sec { margin-bottom:.7rem; }
+.pk-sh { display:flex; align-items:center; justify-content:space-between; min-height:2.2rem; margin:0 .1rem .35rem; }
+.pk-sh h4 { margin:0; font-size:.75rem; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+.pk-edit { min-height:2.2rem; padding:0 .8rem; font-size:.8rem; background:transparent; border:1px solid var(--line); color:var(--dim); }
+.pk-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(6.3rem,1fr)); gap:.45rem; }
+.pk-t { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.3rem; min-height:5.4rem;
+        padding:.45rem .3rem; border:2px solid transparent; border-radius:.8rem; }
+.pk-i { font-size:2.1rem; line-height:1; } .pk-n { font-size:.82rem; line-height:1.15; text-align:center; overflow-wrap:anywhere; }
+.pk-ok, .pk-x { position:absolute; display:none; align-items:center; justify-content:center; border-radius:50%; font-size:.8rem; }
+.pk-ok { top:.3rem; right:.3rem; width:1.4rem; height:1.4rem; background:var(--ok); color:#06130d; }
+.pk-x { top:-.35rem; right:-.35rem; width:1.8rem; height:1.8rem; background:var(--bad); color:#fff; }
+.pk-t.on { border-color:var(--ok); background:color-mix(in srgb,var(--ok) 22%,var(--panel2)); } .pk-t.on .pk-ok { display:flex; }
+.pk-sec.editing .pk-x { display:flex; } .pk-sec.editing .pk-t[data-mine] { border-color:var(--line); } .pk-sec.editing .pk-ok { display:none; }
+.pk-new { background:transparent; border:2px dashed var(--line); color:var(--dim); }
+.pk-hint { color:var(--dim); font-size:.8rem; align-self:center; }
+.pk-icons { display:grid; grid-template-columns:repeat(auto-fill,minmax(3.4rem,1fr)); gap:.4rem; }
+.pk-ic { min-height:3.4rem; padding:0; font-size:1.8rem; border:2px solid transparent; }
+.pk-ic.on { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 25%,var(--panel2)); }
 
 /* Weather */
 .wx-now { display:flex; align-items:center; gap:1.2rem; margin-bottom:.9rem; }

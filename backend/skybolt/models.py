@@ -99,5 +99,25 @@ class ShoppingOut(ShoppingIn):
     done_at: str | None = None
 
 
+class ShoppingCustomIn(BaseModel):
+    """An item of the family's own for the Add picker. icon names an icon in ui/js/icons.js; the UI falls back to a plain
+    one for a name it does not know, so the server only checks the shape."""
+    name: str = Field(min_length=1, max_length=60)
+    icon: str = Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")
+    list: Literal["grocery", "order"] = "grocery"
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be blank")
+        return v
+
+
+class ShoppingCustomOut(ShoppingCustomIn):
+    id: int
+
+
 class ShoppingDone(BaseModel):
     done: bool

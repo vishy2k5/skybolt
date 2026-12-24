@@ -1,23 +1,28 @@
 // Shopping page: two lists side by side, "Groceries" (the store) and "To order" (online). Type an item and tap Add, tap the
 // circle to check it off, tap the name to edit. Checked items drop to the bottom until "Clear" (which can be undone for a
 // few seconds). Under each add box are one-tap suggestions: things bought before that are not on the list now, narrowed as you type.
+// On Groceries, tapping Add with nothing typed opens the picker (js/picker.js): ready-made items by aisle plus your own.
 import { svg } from './icons.js';
 import { api } from './api.js';
 import { esc, $ } from './util.js';
 import { openSheet, closeSheet } from './modal.js';
+import { openPicker } from './picker.js';
+import { iconFor } from './groceries.js';
 
-const LISTS = [{ id: 'grocery', name: 'Groceries', icon: svg('cart'), color: 'var(--ok)', hint: 'Add to the grocery list' },
+const LISTS = [{ id: 'grocery', name: 'Groceries', icon: svg('cart'), color: 'var(--ok)', hint: 'Type an item, or tap Add to pick', picker: true },
                { id: 'order', name: 'To order', icon: svg('box'), color: 'var(--accent)', hint: 'Add something to order' }];
 
 const UNDO_MS = 8000, CHIPS = 12;
 let actions, page, timer, undoTimer;
-const st = { items: [], sug: { grocery: [], order: [] }, undo: null };
+const st = { items: [], sug: { grocery: [], order: [] }, custom: [], undo: null };  // custom: your own picker items (Groceries)
 
 const inList = (id, done) => st.items.filter(i => i.list === id && i.done === done);
 
 function row(i) {
+  const ic = i.list === 'grocery' && iconFor(i.name, st.custom);
   return `<div class="si ${i.done ? 'done' : ''}" data-item="${i.id}">
     <button class="si-chk" data-check aria-label="${i.done ? 'Put back on the list' : 'Got it'}">${i.done ? svg('check') : ''}</button>
+    ${ic ? `<span class="si-ic">${svg(ic)}</span>` : ''}
     <div class="si-b"><div class="ti">${esc(i.name)}</div>${i.note ? `<div class="sub">${esc(i.note)}</div>` : ''}</div></div>`;
 }
 
@@ -46,13 +51,20 @@ function draw() {
 }
 
 async function load() {
-  try { [st.items, st.sug] = await Promise.all([api.shopping(), api.shoppingSuggestions()]); } catch (err) { console.error(err); }
+  try {
+    [st.items, st.sug, st.custom] = await Promise.all([api.shopping(), api.shoppingSuggestions(),
+      api.shoppingCustom('grocery').catch(err => { console.error(err); return st.custom; })]);
+  } catch (err) { console.error(err); }
   if (!page.hidden) draw();
 }
 
 async function add(listId, chosen) {  // chosen = a suggestion that was tapped; otherwise whatever is in the box
   const input = $(`[data-list="${listId}"] .sl-in`, page), name = (chosen ?? input.value).trim();
-  if (!name) return;
+  if (!name) {
+    const L = LISTS.find(x => x.id === listId);
+    if (L.picker) { input.blur(); openPicker({ list: listId, title: `Add to ${L.name}`, items: () => st.items, custom: () => st.custom, reload: load }); }
+    return;
+  }
   const typed = input.value;
   input.value = '';
   try { await api.addShopping(name, listId); } catch (err) { console.error(err); input.value = typed; }
