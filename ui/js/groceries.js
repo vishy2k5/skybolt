@@ -17,8 +17,15 @@ export const AISLES = [
   { id: 'dairy', name: 'Dairy and eggs', items: [
     ['Milk', 'milk'], ['Eggs', 'egg'], ['Curd', 'curd'], ['Paneer', 'cheese'], ['Cheese', 'cheese'], ['Butter', 'butter'], ['Ghee', 'jar'],
   ] },
-  { id: 'pantry', name: 'Pantry and spices', items: [
-    ['Cooking oil', 'oil'], ['Salt', 'salt'], ['Sugar', 'sack'], ['Tamarind', 'jar'], ['Sambar powder', 'jar'], ['Coffee', 'coffee'],
+  { id: 'spices', name: 'Spices', items: [
+    ['Turmeric', 'turmeric'], ['Red chilli powder', 'chilipowder'], ['Coriander powder', 'masala'], ['Cumin powder', 'masala'],
+    ['Garam masala', 'masala'], ['Sambar powder', 'chilipowder'], ['Rasam powder', 'chilipowder'], ['Cumin seeds', 'seeds'],
+    ['Mustard seeds', 'mustard'], ['Fennel seeds', 'seeds'], ['Fenugreek seeds', 'seeds'], ['Coriander seeds', 'mustard'],
+    ['Black pepper', 'peppercorn'], ['Dried red chillies', 'redchili'], ['Cinnamon', 'cinnamon'], ['Cloves', 'clove'],
+    ['Cardamom', 'cardamom'], ['Star anise', 'staranise'], ['Bay leaves', 'bayleaf'], ['Asafoetida (hing)', 'jar'],
+  ] },
+  { id: 'pantry', name: 'Pantry', items: [
+    ['Cooking oil', 'oil'], ['Salt', 'salt'], ['Sugar', 'sack'], ['Tamarind', 'jar'], ['Coffee', 'coffee'],
     ['Tea', 'coffee'], ['Canned beans', 'can'],
   ] },
 ].map(a => ({ ...a, items: a.items.map(([name, icon]) => ({ name, icon })) }));
@@ -26,7 +33,8 @@ export const AISLES = [
 // Icons offered for an item of your own, in the order shown.
 export const CUSTOM_ICONS = ['onion', 'tomato', 'potato', 'carrot', 'greens', 'broccoli', 'pepper', 'chili', 'garlic', 'ginger',
   'cucumber', 'eggplant', 'coconut', 'banana', 'apple', 'lemon', 'grapes', 'rice', 'bread', 'sack', 'noodles', 'lentils', 'chicken',
-  'meat', 'fish', 'shrimp', 'egg', 'milk', 'curd', 'cheese', 'butter', 'oil', 'salt', 'jar', 'can', 'coffee', 'cart', 'box', 'star',
+  'meat', 'fish', 'shrimp', 'egg', 'milk', 'curd', 'cheese', 'butter', 'oil', 'salt', 'turmeric', 'chilipowder',
+  'masala', 'redchili', 'seeds', 'mustard', 'peppercorn', 'cinnamon', 'clove', 'cardamom', 'staranise', 'bayleaf', 'jar', 'can', 'coffee', 'cart', 'box', 'star',
   'heart', 'tag'];
 
 const PRESET = new Map(AISLES.flatMap(a => a.items).map(i => [i.name.toLowerCase(), i.icon]));
