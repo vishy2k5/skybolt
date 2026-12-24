@@ -4,13 +4,14 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from .db import Database, write
-from .models import ShoppingDone, ShoppingIn, ShoppingOut
+from .models import ShoppingCustomIn, ShoppingCustomOut, ShoppingDone, ShoppingIn, ShoppingOut
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
 
 MAX_ITEMS = 500  # per list, checked ones included; a family list never gets near this
 HISTORY_MAX = 300  # remembered names per list (the least used and oldest go first)
 SUGGESTIONS = 30  # names offered per list
+MAX_CUSTOM = 200  # the family's own picker items, per list
 
 
 def _db(request: Request) -> Database:
@@ -76,6 +77,45 @@ def suggestions(request: Request):
         rows = db.execute("SELECT name, key FROM shopping_history WHERE list=? ORDER BY uses DESC, last_used DESC, key", (lst,))
         out[lst] = [r["name"] for r in rows if r["key"] not in here][:SUGGESTIONS]
     return out
+
+
+def _custom_out(r: sqlite3.Row) -> ShoppingCustomOut:
+    return ShoppingCustomOut(id=r["id"], name=r["name"], icon=r["icon"], list=r["list"])
+
+
+@router.get("/custom", response_model=list[ShoppingCustomOut])
+def list_custom(request: Request, list: str | None = Query(default=None, pattern="^(grocery|order)$")):
+    """The family's own items for the Add picker, in the order they were made."""
+    sql, args = "SELECT * FROM shopping_custom", ()
+    if list:
+        sql, args = sql + " WHERE list=?", (list,)
+    return [_custom_out(r) for r in _db(request).execute(sql + " ORDER BY id", args)]
+
+
+@router.post("/custom", response_model=ShoppingCustomOut, status_code=201)
+def add_custom(request: Request, item: ShoppingCustomIn, response: Response):
+    """Making an item that already exists (any case) does not duplicate it: it takes the new spelling and icon."""
+    with write(_db(request)) as db:
+        key = item.name.casefold()
+        same = db.execute("SELECT id FROM shopping_custom WHERE list=? AND key=?", (item.list, key)).fetchone()
+        if same is not None:
+            response.status_code = 200
+            db.execute("UPDATE shopping_custom SET name=?, icon=? WHERE id=?", (item.name, item.icon, same["id"]))
+            item_id = same["id"]
+        else:
+            if db.execute("SELECT COUNT(*) FROM shopping_custom WHERE list=?", (item.list,)).fetchone()[0] >= MAX_CUSTOM:
+                raise HTTPException(422, "too many items of your own: delete some first")
+            item_id = db.execute("INSERT INTO shopping_custom (list,key,name,icon) VALUES (?,?,?,?)",
+                                 (item.list, key, item.name, item.icon)).lastrowid
+        return _custom_out(db.execute("SELECT * FROM shopping_custom WHERE id=?", (item_id,)).fetchone())
+
+
+@router.delete("/custom/{custom_id}", status_code=204)
+def delete_custom(request: Request, custom_id: int):
+    """Removes it from the picker only: a copy already on the list stays there."""
+    with write(_db(request)) as db:
+        if db.execute("DELETE FROM shopping_custom WHERE id=?", (custom_id,)).rowcount == 0:
+            raise HTTPException(404, "item not found")
 
 
 @router.post("", response_model=ShoppingOut, status_code=201)

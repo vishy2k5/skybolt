@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS shopping_history (
     PRIMARY KEY (list, key)
 );
 
+-- Items the family made for the Add picker, each with an icon (a name from ui/js/icons.js). The ready-made ones live in
+-- ui/js/groceries.js; these sit next to them under "My items" and stay until deleted there.
+CREATE TABLE IF NOT EXISTS shopping_custom (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    list     TEXT NOT NULL DEFAULT 'grocery',
+    key      TEXT NOT NULL,             -- the name, case-folded
+    name     TEXT NOT NULL,
+    icon     TEXT NOT NULL,
+    added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE (list, key)
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
