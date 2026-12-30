@@ -12,8 +12,17 @@ export const fmt = (d, o) => d.toLocaleDateString([], o);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const $ = (sel, root = document) => root.querySelector(sel);
 
+// First and last calendar day (dkey) of event e. A timed event that ends exactly at midnight
+// doesn't spill onto the next day (10pm-12am is one day, not two).
+export const firstDay = e => dkey(parse(e.start));
+export function lastDay(e) {
+  const s = parse(e.start), en = parse(e.end);
+  const atMidnight = !e.all_day && en > s && en.getHours() === 0 && en.getMinutes() === 0;
+  return dkey(atMidnight ? addDays(en, -1) : en);
+}
+
 // Does event e touch calendar day `d`?
 export function onDay(e, d) {
   const k = dkey(d);
-  return dkey(parse(e.start)) <= k && k <= dkey(parse(e.end));
+  return firstDay(e) <= k && k <= lastDay(e);
 }

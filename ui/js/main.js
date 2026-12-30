@@ -107,6 +107,7 @@ cal.onclick = async e => {
 // Idle for a few minutes: ambient dashboard; tapping it returns to today's calendar.
 initScreensaver({ state, onWake: () => { closeSheet(); closeChores(); closeShopping(); state.cursor = new Date(); loadEvents(); } });
 
+addEventListener('resize', () => render(true));  // month: how many event lines fit depends on the screen
 tick(); setInterval(tick, 10_000);
 await Promise.all([refreshChores(), refreshShopping(), refreshWeather(), refreshGoogle()]);
 await loadEvents();
